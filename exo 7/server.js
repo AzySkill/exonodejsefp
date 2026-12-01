@@ -1,0 +1,99 @@
+import http from 'node:http';
+import { loadBooks, saveBooks } from './books.js';
+
+const port = process.env.PORT ?? 3000;
+
+function sendJson(res, status, data) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.end(JSON.stringify(data));
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+    });
+    req.on('end', () => resolve(body));
+    req.on('error', reject);
+  });
+}
+
+async function readJson(req) {
+  const body = await readBody(req);
+  try {
+    return JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+}
+
+function isNonEmptyString(value) {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+function isValidBook(book) {
+  return isNonEmptyString(book?.title) && isNonEmptyString(book?.author);
+}
+
+const server = http.createServer(async (req, res) => {
+  const { method } = req;
+  const { pathname } = new URL(req.url, 'http://localhost');
+
+  try {
+    if (method === 'GET' && pathname === '/books') {
+      const books = await loadBooks();
+      sendJson(res, 200, books);
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/books') {
+      const data = await readJson(req);
+      if (data === undefined) {
+        sendJson(res, 400, { error: 'Invalid JSON' });
+        return;
+      }
+      if (!isValidBook(data)) {
+        sendJson(res, 400, { error: 'title and author are required' });
+        return;
+      }
+
+      const books = await loadBooks();
+      const id = books.length === 0 ? 1 : Math.max(...books.map((b) => b.id)) + 1;
+      const book = { id, title: data.title, author: data.author, year: data.year };
+
+      books.push(book);
+      await saveBooks(books);
+
+      res.setHeader('Location', `/books/${id}`);
+      sendJson(res, 201, book);
+      return;
+    }
+
+    const parts = pathname.split('/');
+
+    if (method === 'GET' && parts.length === 3 && parts[1] === 'books') {
+      const id = Number(parts[2]);
+      const books = await loadBooks();
+      const book = books.find((b) => b.id === id);
+
+      if (!book) {
+        sendJson(res, 404, { error: 'Book not found' });
+        return;
+      }
+
+      sendJson(res, 200, book);
+      return;
+    }
+
+    sendJson(res, 404, { error: 'Route not found' });
+  } catch (err) {
+    console.error(err);
+    sendJson(res, 500, { error: 'Server error' });
+  }
+});
+
+server.listen(port, () => {
+  console.log(`Server running on http://localhost:${port}`);
+});
