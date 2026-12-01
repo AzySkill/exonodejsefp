@@ -11,3 +11,14 @@ export async function loadBooks() {
 export async function saveBooks(books) {
   await writeFile(file, JSON.stringify(books, null, 2) + '\n');
 }
+
+if (import.meta.main) {
+    const books=await loadbooks ();
+    console.log(books);
+}   
+
+else {
+    console.log ("Le module a été importé dans un autre fichier") 
+
+}
+
